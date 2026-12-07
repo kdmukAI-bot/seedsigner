@@ -129,7 +129,6 @@ class Controller(Singleton):
     settings: Settings = None
 
     # TODO: Refactor these flow-related attrs that survive across multiple Screens.
-    # TODO: Should all in-memory flow-related attrs get wiped on MainMenuView?
     psbt: "PSBT" = None
     psbt_seed: "Seed" = None
     psbt_parser: "PSBTParser" = None
@@ -352,6 +351,8 @@ class Controller(Singleton):
                     self.psbt = None
                     self.psbt_parser = None
                     self.psbt_seed = None
+                    self.sign_message_data = None
+                    self.image_entropy_native_result = None
                 
                 logger.info(f"\nback_stack: {self.back_stack}")
 

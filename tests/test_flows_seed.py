@@ -654,6 +654,12 @@ class TestMessageSigningFlows(FlowTest):
         self.load_signmessage_into_decoder(view, self.CUSTOM_DERIVATION_PATH, self.SHORT_MESSAGE)
 
 
+    def load_finalized_seed(self):
+        seed = Seed(mnemonic="blush twice taste dawn feed second opinion lazy thumb play neglect impact".split())
+        self.controller.storage.set_pending_seed(seed)
+        self.controller.storage.finalize_pending_seed()
+
+
     def test_sign_message_flow(self):
         """
         Should scan a `signmessage` QR and complete the message review, address review,
@@ -859,5 +865,37 @@ class TestMessageSigningFlows(FlowTest):
 
         self.settings.set_value(SettingsConstants.SETTING__NETWORK, SettingsConstants.MAINNET)
         expect_unsupported_derivation(self.load_custom_derivation_into_decoder)
+
+
+    def test_sign_message_data_cleared_on_return_to_main_menu(self):
+        """
+        Should clear `Controller.sign_message_data` when an unfinished Sign Message flow
+        returns to MainMenuView.
+        """
+        self.settings.set_value(SettingsConstants.SETTING__MESSAGE_SIGNING, SettingsConstants.OPTION__ENABLED)
+        self.load_finalized_seed()
+
+        # Scenario 1: Select Sign Message from the seed, then leave the scanner
+        self.run_sequence([
+            FlowStep(MainMenuView, button_data_selection=MainMenuView.SEEDS),
+            FlowStep(seed_views.SeedsMenuView, screen_return_value=0),
+            FlowStep(seed_views.SeedOptionsView, button_data_selection=seed_views.SeedOptionsView.SIGN_MESSAGE),
+            FlowStep(scan_views.ScanView, screen_return_value=False),
+            FlowStep(MainMenuView),
+        ])
+
+        assert self.controller.sign_message_data is None
+
+        # Scenario 2: Scan the message, back out of seed selection, then leave the scanner
+        self.run_sequence([
+            FlowStep(MainMenuView, button_data_selection=MainMenuView.SCAN),
+            FlowStep(scan_views.ScanView, before_run=self.load_short_message_into_decoder),
+            FlowStep(seed_views.SeedSignMessageStartView, is_redirect=True),
+            FlowStep(seed_views.SeedSelectSeedView, screen_return_value=RET_CODE__BACK_BUTTON),
+            FlowStep(scan_views.ScanView, screen_return_value=False),
+            FlowStep(MainMenuView),
+        ])
+
+        assert self.controller.sign_message_data is None
 
 
