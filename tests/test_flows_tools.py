@@ -388,3 +388,16 @@ class TestToolsFlows(FlowTest):
                 FlowStep(seed_views.SeedAddressVerificationView),
                 FlowStep(seed_views.SeedAddressVerificationSuccessView),
             ])
+
+
+    def test__image_entropy__native_result_cleared_on_return_to_main_menu(self):
+        """
+        Returning to MainMenuView clears the native image entropy result held on Controller.
+        """
+        self.controller.image_entropy_native_result = (b"chain", b"frame")
+
+        self.run_sequence([
+            FlowStep(MainMenuView),
+        ])
+
+        assert self.controller.image_entropy_native_result is None
