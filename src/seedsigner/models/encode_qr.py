@@ -7,6 +7,7 @@ from collections import namedtuple
 from embit import bip32
 from embit.networks import NETWORKS
 from embit.psbt import PSBT
+from seedsigner.compat import IS_MICROPYTHON
 from seedsigner.helpers.ur2.encoder import UREncoder
 from seedsigner.helpers.ur2.ur import UR
 from seedsigner.helpers.qr import QR
@@ -315,7 +316,12 @@ def _vertical_resolution() -> int:
     Falls back to the smallest supported panel (240) when no Renderer is configured yet — e.g.
     a unit test that builds an encoder directly — so resolving density never crashes."""
     try:
-        from seedsigner.gui.renderer import Renderer
+        # The same choice as the Controller's. The PIL Renderer can't be imported on
+        # MicroPython, which would leave every panel with the 240 fallback.
+        if IS_MICROPYTHON:
+            from seedsigner.gui.lvgl_renderer import LvglRenderer as Renderer
+        else:
+            from seedsigner.gui.renderer import Renderer
         resolution = int(Renderer.get_instance().canvas_height)
     except Exception:
         # Unconfigured singleton, or a mocked/absent Renderer (int() rejects a non-number).
