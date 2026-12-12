@@ -1,5 +1,7 @@
 """
-PROTOTYPE: Pay-to-Merkle-Root (P2MR) transactions, signed with stateless SHRINCS or P-521.
+PROTOTYPE: Pay-to-Merkle-Root (P2MR) transactions, signed with stateless SHRINCS, P-521, or
+secp256k1, alone or in hybrids: the Delving Bitcoin design's PQC and ECC leaves, and
+HashCover's OP_CHECKSHRINCS scripts.
 
 For test networks only. The wallet, the transaction checks, and the signing are in the
 `p2mr` package, outside of the app. These Views follow psbt_views, whose PSBTParser cannot
@@ -13,8 +15,8 @@ from seedsigner.compat.l10n import ngettext
 from seedsigner.gui.constants import FontAwesomeIconConstants, GUIConstants, SeedSignerIconConstants, StatusType
 from seedsigner.models.settings import SettingsConstants
 from seedsigner.views.psbt_views import PSBTFinalizeView, PSBTOpReturnView, PSBTSignedQRDisplayView
-from seedsigner.views.view import (BackStackView, ButtonOption, Destination, MainMenuView,
-    OptionDisabledView, RET_CODE__BACK_BUTTON, View)
+from seedsigner.views.view import (BackStackView, ButtonOption, ButtonOptionWithoutTranslation,
+    Destination, MainMenuView, OptionDisabledView, RET_CODE__BACK_BUTTON, View)
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +62,27 @@ def get_wallet(seed):
 
 
 def signature_type_name(signature_type) -> str:
-    from p2mr.wallet import SIGNATURE_TYPE__SHRINCS
-    # Names of signature schemes; not translated
-    return "SHRINCS" if signature_type == SIGNATURE_TYPE__SHRINCS else "P-521"
+    """Names of signature schemes and proposals: not translated."""
+    from p2mr.wallet import SIGNATURE_TYPE_NAMES
+    return SIGNATURE_TYPE_NAMES[signature_type]
+
+
+def change_groups(tx):
+    """
+    tx.change, with the outputs that pay the same address together: (address, total, count)
+    in the order of each address's first output. A coordinator that splits a coin into many
+    pays them all to one address.
+    """
+    groups = []
+    for address, amount in tx.change:
+        for group in groups:
+            if group[0].script_pubkey == address.script_pubkey:
+                group[1] += amount
+                group[2] += 1
+                break
+        else:
+            groups.append([address, amount, 1])
+    return groups
 
 
 def format_fee_rate(transaction, signature_type) -> str:
@@ -374,8 +394,13 @@ class P2MRChangeDetailsView(View):
         from p2mr.wallet import BRANCH__CHANGE
         from seedsigner.gui.lvgl_config import btc_amount_from_sats
         tx = self.controller.psbt_parser
-        address, amount = tx.change[self.change_num]
+        groups = change_groups(tx)
+        address, amount, count = groups[self.change_num]
         address_type = _("change address") if address.branch == BRANCH__CHANGE else _("receive address")
+        address_type_label = f"{address_type} {_('#')}{address.index}"
+        if count > 1:
+            # TRANSLATOR_NOTE: The number of outputs that pay one address (e.g. "receive address #0, 10 outputs")
+            address_type_label += ", " + ngettext("{} output", "{} outputs", count).format(count)
         network = self.settings.get_value(SettingsConstants.SETTING__NETWORK)
         selected_menu_num = self.run_screen(
             "psbt_change_details_screen",
@@ -385,13 +410,13 @@ class P2MRChangeDetailsView(View):
             network=network,
             btc_amount=btc_amount_from_sats(amount),
             # As in PSBTChangeDetailsView
-            address_type_label=f"{address_type} {_('#')}{address.index}",
+            address_type_label=address_type_label,
             is_verified=True,
             verified_text=_("Address verified!"),
         )
         if selected_menu_num == RET_CODE__BACK_BUTTON:
             return Destination(BackStackView)
-        if self.change_num < len(tx.change) - 1:
+        if self.change_num < len(groups) - 1:
             return Destination(P2MRChangeDetailsView, view_args=dict(change_num=self.change_num + 1))
         return Destination(P2MROpReturnView if tx.op_return_data else P2MRFinalizeView)
 
@@ -409,42 +434,73 @@ class P2MROpReturnView(PSBTOpReturnView):
 
 class P2MRFinalizeView(View):
     """
-    The final approval, with one button for each signature type that the psbt allows. A
-    coordinator that has settled on a type includes only that type's script.
+    The choice of signature type, when the psbt allows more than one. A coordinator that has
+    settled on a type includes only that type's script, and then there is nothing to choose.
     """
-    APPROVE = ButtonOption("Approve transaction")
-    SIGN_SHRINCS = ButtonOption("Sign with SHRINCS")
-    SIGN_P521 = ButtonOption("Sign with P-521")
+    @staticmethod
+    def button(signature_type):
+        return ButtonOptionWithoutTranslation(signature_type_name(signature_type))
+
 
     def run(self):
-        from p2mr.wallet import SIGNATURE_TYPE__SHRINCS
-        tx = self.controller.psbt_parser
-        types = tx.signature_types
-
+        types = self.controller.psbt_parser.signature_types
         if len(types) == 1:
-            button_data = [self.APPROVE]
-            # TRANSLATOR_NOTE: Inserts the name of a signature scheme (e.g. "P-521 signature")
-            text = _("{} signature").format(signature_type_name(types[0])) + "\n" + format_fee_rate(tx, types[0])
+            return Destination(P2MRApproveView, view_args=dict(signature_type=types[0]), skip_current_view=True)
+
+        selected_menu_num = self.run_button_list_screen(
+            title=_("Sign With"),
+            is_button_text_centered=False,
+            button_data=[self.button(t) for t in types],
+        )
+        if selected_menu_num == RET_CODE__BACK_BUTTON:
+            return Destination(BackStackView)
+        return Destination(P2MRApproveView, view_args=dict(signature_type=types[selected_menu_num]))
+
+
+
+class P2MRApproveView(View):
+    """
+    The final approval: the signature type, the size of all of the signatures that the
+    transaction will carry, and the fee rate that they leave. Each type's signatures have a
+    fixed size, so both are exact.
+    """
+    APPROVE = ButtonOption("Approve transaction")
+
+    def __init__(self, signature_type):
+        super().__init__()
+        self.signature_type = signature_type
+
+
+    def run(self):
+        # Comma-grouped digits
+        from seedsigner.gui.lvgl_config import format_sats
+        tx = self.controller.psbt_parser
+        inputs = len(tx.tx.vin)
+        size = format_sats(tx.signature_size(self.signature_type) * inputs)
+        # All of a hybrid's parts on all of the inputs, in one line that fits a 240 px screen
+        if len(tx.schemes(self.signature_type)) * inputs > 1:
+            # TRANSLATOR_NOTE: The size of all of the transaction's signatures (e.g. "Signatures: 5,974 bytes")
+            size_text = _("Signatures: {} bytes").format(size)
         else:
-            button_data = [self.SIGN_SHRINCS if t == SIGNATURE_TYPE__SHRINCS else self.SIGN_P521 for t in types]
-            # TRANSLATOR_NOTE: Inserts a fee rate and a signature scheme (e.g. "1.0 sat/vB with P-521")
-            text = "\n".join([_("{} with {}").format(format_fee_rate(tx, t), signature_type_name(t)) for t in types])
+            # TRANSLATOR_NOTE: The size of the transaction's one signature (e.g. "Signature: 132 bytes")
+            size_text = _("Signature: {} bytes").format(size)
+        # TRANSLATOR_NOTE: Inserts the fee rate that the signatures leave (e.g. "Fee rate: 1.0 sat/vB")
+        fee_text = _("Fee rate: {}").format(format_fee_rate(tx, self.signature_type))
 
         selected_menu_num = self.run_status_screen(
             status_type=StatusType.CUSTOM,
             icon=SeedSignerIconConstants.SIGN,
             icon_color=GUIConstants.INFO_COLOR,
             title=_("Sign Transaction"),
-            text=text,
-            button_data=button_data,
+            text="\n".join([signature_type_name(self.signature_type), size_text, fee_text]),
+            button_data=[self.APPROVE],
         )
         if selected_menu_num == RET_CODE__BACK_BUTTON:
             return Destination(BackStackView)
 
-        signature_type = types[selected_menu_num]
-        if tx.is_fee_too_low(signature_type):
-            return Destination(P2MRLowFeeView, view_args=dict(signature_type=signature_type))
-        return Destination(P2MRSignView, view_args=dict(signature_type=signature_type))
+        if tx.is_fee_too_low(self.signature_type):
+            return Destination(P2MRLowFeeView, view_args=dict(signature_type=self.signature_type))
+        return Destination(P2MRSignView, view_args=dict(signature_type=self.signature_type))
 
 
 
@@ -462,10 +518,11 @@ class P2MRLowFeeView(View):
         selected_menu_num = self.run_status_screen(
             status_type=StatusType.WARNING,
             title=_("Low Fee"),
-            # TRANSLATOR_NOTE: Inserts the name of a signature scheme (e.g. "Too low for SHRINCS")
-            status_headline=_("Too low for {}").format(signature_type_name(self.signature_type)),
-            text=_("It pays only {}. Nodes will not relay the transaction.").format(
-                format_fee_rate(self.controller.psbt_parser, self.signature_type)
+            status_headline=_("Fee too low"),
+            # TRANSLATOR_NOTE: Inserts a signature type and a fee rate (e.g. "With SHRINCS, it pays only 0.12 sat/vB.")
+            text=_("With {}, it pays only {}. Nodes will not relay the transaction.").format(
+                signature_type_name(self.signature_type),
+                format_fee_rate(self.controller.psbt_parser, self.signature_type),
             ),
             button_data=button_data,
         )
@@ -476,32 +533,42 @@ class P2MRLowFeeView(View):
 
 
 class P2MRSignView(View):
-    """Signs, showing progress. Has no Screen of its own, so it's always a redirect."""
+    """
+    Signs, showing a checklist of the schemes: the elliptic curves' signatures first, which
+    take a moment, then SHRINCS's, with a progress bar. Each scheme signs every input before
+    the next one starts. Has no Screen of its own, so it's always a redirect.
+    """
     def __init__(self, signature_type):
         super().__init__()
         self.signature_type = signature_type
 
 
     def run(self):
-        from p2mr.wallet import SIGNATURE_TYPE__SHRINCS
-        from seedsigner.gui.lvgl_screen_runner import run_loading_screen, set_loading_screen_progress
+        from p2mr.wallet import SCHEME__SHRINCS
+        from seedsigner.gui.lvgl_screen_runner import (run_loading_screen, set_loading_screen_progress,
+            set_loading_screen_step)
 
+        tx = self.controller.psbt_parser
+        schemes = tx.schemes(self.signature_type)
         shown = 0
+        checked = 0
 
-        def show_progress(permille):
-            # With several inputs, a percent of the whole takes several calls
-            nonlocal shown
-            if permille // 10 > shown:
+        def show_progress(step, permille):
+            # SHRINCS's bar moves one percent at a time, across all of the inputs
+            nonlocal shown, checked
+            if schemes[step] == SCHEME__SHRINCS and permille // 10 > shown:
                 shown = permille // 10
                 set_loading_screen_progress(shown)
+            # A scheme's last signature can report 1000 before the scheme does
+            if permille >= 1000 and step + 1 > checked:
+                checked = step + 1
+                set_loading_screen_step(checked)
 
-        # P-521 takes about 50 ms on the ESP32-P4, too short for a spinner to show, and
-        # drawing one would make signing about 50% slower: a still screen instead
-        has_progress = self.signature_type == SIGNATURE_TYPE__SHRINCS
-        # TRANSLATOR_NOTE: Inserts the name of a signature scheme (e.g. "Signing with SHRINCS...")
-        text = _("Signing with {}...").format(signature_type_name(self.signature_type))
-        run_loading_screen(text, progress=0 if has_progress else None, animate=has_progress)
-        self.controller.psbt = self.controller.psbt_parser.sign(self.signature_type, show_progress)
+        # P-521 and secp256k1 take a few ms on the ESP32-P4, too short for a progress bar to
+        # show: a checklist alone, with no bar. Names of schemes are not translated.
+        has_progress = SCHEME__SHRINCS in schemes
+        run_loading_screen(_("Signing..."), progress=0 if has_progress else None, steps=list(schemes))
+        self.controller.psbt = tx.sign(self.signature_type, show_progress)
         return Destination(PSBTSignedQRDisplayView, clear_history=True)
 
 
