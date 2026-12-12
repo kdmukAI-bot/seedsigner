@@ -613,8 +613,11 @@ def run_lvgl_screen(screen, *, attrs=None):
         _sleep_ms(20)
 
 
-def run_loading_screen(text=None):
+def run_loading_screen(text=None, progress=None):
     """Show the native self-animating loading spinner (fire-and-forget).
+
+    ``progress`` (0 to 100) shows a progress bar with a percentage instead of the spinner.
+    set_loading_screen_progress() advances it.
 
     Unlike ``run_lvgl_screen``, the loading screen produces no terminal event and is NOT
     polled: it is a pure builder that returns immediately. The native pump task animates
@@ -632,9 +635,19 @@ def run_loading_screen(text=None):
         return  # native module absent (dev/CI)
     if not hasattr(_lv, "loading_spinner_screen"):
         return  # deployed firmware/.so predates the binding
-    cfg = {"text": text} if text else None
+    cfg = {}
+    if text:
+        cfg["text"] = text
+    if progress is not None:
+        cfg["progress"] = progress
     _lv.clear_result_queue()
-    _lv.loading_spinner_screen(cfg)
+    _lv.loading_spinner_screen(cfg or None)
+
+
+def set_loading_screen_progress(percent):
+    """Advance the loading screen's progress bar. A no-op where the native module has none."""
+    if hasattr(_lv, "loading_spinner_set_progress"):
+        _lv.loading_spinner_set_progress(percent)
 
 
 def clear_screen():

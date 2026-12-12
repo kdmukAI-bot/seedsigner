@@ -45,6 +45,7 @@ class BaseTest:
 
         # Mock out the loading screen so it can't spawn. View classes must import locally!
         patch('seedsigner.gui.lvgl_screen_runner.run_loading_screen').start()
+        patch('seedsigner.gui.lvgl_screen_runner.set_loading_screen_progress').start()
 
         # Controller.start() renders OpeningSplashView before the main loop. The flow
         # harness globally patches View.run_screen, so a real OpeningSplashView would
