@@ -591,6 +591,7 @@ class TestSeedEntryBackFlows(FlowTest):
         from seedsigner.controller import Controller
         from seedsigner.models.settings import SettingsConstants
 
+        self.settings.set_value(SettingsConstants.SETTING__NETWORK, SettingsConstants.MAINNET)
         self.settings.set_value(SettingsConstants.SETTING__MESSAGE_SIGNING, SettingsConstants.OPTION__ENABLED)
 
         def load_signmessage_into_decoder(view):
@@ -659,6 +660,7 @@ class TestMessageSigningFlows(FlowTest):
         Should scan a `signmessage` QR and complete the message review, address review,
         and signing flow.
         """
+        self.settings.set_value(SettingsConstants.SETTING__NETWORK, SettingsConstants.MAINNET)
         # Ensure message signing is enabled
         self.settings.set_value(SettingsConstants.SETTING__MESSAGE_SIGNING, SettingsConstants.OPTION__ENABLED)
 

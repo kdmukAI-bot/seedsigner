@@ -108,6 +108,10 @@ class ScanView(View):
                 psbt = self.decoder.get_psbt()
                 self.controller.psbt = psbt
                 self.controller.psbt_parser = None
+
+                from seedsigner.views.p2mr_views import P2MRSelectSeedView, is_p2mr_psbt
+                if is_p2mr_psbt(psbt):
+                    return Destination(P2MRSelectSeedView, skip_current_view=True)
                 return Destination(PSBTSelectSeedView, skip_current_view=True)
 
             elif self.decoder.is_settings:

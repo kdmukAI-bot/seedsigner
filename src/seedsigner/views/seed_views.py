@@ -561,6 +561,7 @@ class SeedElectrumMnemonicStartView(View):
 class SeedOptionsView(View):
     SCAN_PSBT = ButtonOption("Scan transaction", SeedSignerIconConstants.QRCODE)
     EXPORT_XPUB = ButtonOption("Export xpub")
+    P2MR_WALLET = ButtonOption("P2MR wallet", right_icon_name=SeedSignerIconConstants.CHEVRON_RIGHT)
     EXPLORER = ButtonOption("Address explorer")
     SIGN_MESSAGE = ButtonOption("Sign message")
     BACKUP = ButtonOption("Backup seed", right_icon_name=SeedSignerIconConstants.CHEVRON_RIGHT)
@@ -593,7 +594,15 @@ class SeedOptionsView(View):
             self.controller.sign_message_data["seed"] = self.seed
             return Destination(SeedSignMessageConfirmMessageView, skip_current_view=True)
 
-        if self.controller.psbt:
+        from seedsigner.views.p2mr_views import is_p2mr_available, is_p2mr_psbt
+        if self.controller.psbt and is_p2mr_psbt(self.controller.psbt):
+            if self.controller.resume_main_flow == Controller.FLOW__PSBT:
+                from seedsigner.views.p2mr_views import P2MROverviewView
+                self.controller.resume_main_flow = None
+                self.controller.psbt_seed = self.seed
+                return Destination(P2MROverviewView, skip_current_view=True)
+
+        elif self.controller.psbt:
             from seedsigner.models.psbt_parser import PSBTParser
             if PSBTParser.has_matching_input_fingerprint(self.controller.psbt, self.seed, network=self.settings.get_value(SettingsConstants.SETTING__NETWORK)):
                 if self.controller.resume_main_flow and self.controller.resume_main_flow == Controller.FLOW__PSBT:
@@ -607,6 +616,9 @@ class SeedOptionsView(View):
         button_data.append(self.SCAN_PSBT)
         
         button_data.append(self.EXPORT_XPUB)
+
+        if is_p2mr_available(self.settings):
+            button_data.append(self.P2MR_WALLET)
 
         button_data.append(self.EXPLORER)
         button_data.append(self.BACKUP)
@@ -642,6 +654,10 @@ class SeedOptionsView(View):
 
         elif button_data[selected_menu_num] == self.EXPORT_XPUB:
             return Destination(SeedExportXpubSigTypeView, view_args=dict(seed=self.seed))
+
+        elif button_data[selected_menu_num] == self.P2MR_WALLET:
+            from seedsigner.views.p2mr_views import P2MRWalletView
+            return Destination(P2MRWalletView, view_args=dict(seed=self.seed))
 
         elif button_data[selected_menu_num] == self.EXPLORER:
             self.controller.resume_main_flow = Controller.FLOW__ADDRESS_EXPLORER
