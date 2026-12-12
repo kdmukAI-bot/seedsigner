@@ -12,6 +12,7 @@ from seedsigner.compat.l10n import ngettext
 
 from seedsigner.gui.constants import FontAwesomeIconConstants, GUIConstants, SeedSignerIconConstants, StatusType
 from seedsigner.models.settings import SettingsConstants
+from seedsigner.views.psbt_views import PSBTFinalizeView, PSBTOpReturnView, PSBTSignedQRDisplayView
 from seedsigner.views.view import (BackStackView, ButtonOption, Destination, MainMenuView,
     OptionDisabledView, RET_CODE__BACK_BUTTON, View)
 
@@ -220,7 +221,7 @@ class P2MROverviewView(View):
         try:
             tx = transaction.P2MRTransaction(self.controller.psbt, wallet, SettingsConstants.map_network_to_embit(network))
             if tx.has_scripts_without_address:
-                # The review screens could not show these in full (OP_RETURN, for one)
+                # The review screens could not show these in full
                 raise transaction.P2MRError("Output without an address")
             self.controller.psbt_parser = tx
         except transaction.P2MRNotOurInputError:
@@ -250,7 +251,7 @@ class P2MROverviewView(View):
             num_self_transfer_outputs=0 if tx.destinations else len(tx.change),
             num_change_outputs=len(tx.change) if tx.destinations else 0,
             destination_addresses=[address for address, amount in tx.destinations],
-            has_op_return=False,
+            has_op_return=tx.op_return_data is not None,
             labels={
                 "one_input": _("1 input"),
                 "input_n": _("input {}"),
@@ -355,7 +356,7 @@ class P2MRAddressDetailsView(View):
             return Destination(P2MRAddressDetailsView, view_args=dict(address_num=self.address_num + 1))
         if tx.change:
             return Destination(P2MRChangeDetailsView, view_args=dict(change_num=0))
-        return Destination(P2MRFinalizeView)
+        return Destination(P2MROpReturnView if tx.op_return_data else P2MRFinalizeView)
 
 
 
@@ -392,7 +393,17 @@ class P2MRChangeDetailsView(View):
             return Destination(BackStackView)
         if self.change_num < len(tx.change) - 1:
             return Destination(P2MRChangeDetailsView, view_args=dict(change_num=self.change_num + 1))
-        return Destination(P2MRFinalizeView)
+        return Destination(P2MROpReturnView if tx.op_return_data else P2MRFinalizeView)
+
+
+
+class P2MROpReturnView(PSBTOpReturnView):
+    """The app's own OP_RETURN screen, on the way to this flow's final approval."""
+    def run(self):
+        destination = super().run()
+        if destination.View_cls == PSBTFinalizeView:
+            return Destination(P2MRFinalizeView)
+        return destination
 
 
 
@@ -474,7 +485,6 @@ class P2MRSignView(View):
     def run(self):
         from p2mr.wallet import SIGNATURE_TYPE__SHRINCS
         from seedsigner.gui.lvgl_screen_runner import run_loading_screen, set_loading_screen_progress
-        from seedsigner.views.psbt_views import PSBTSignedQRDisplayView
 
         shown = 0
 

@@ -50,6 +50,12 @@ class TestP2MRFlows(FlowTest):
         return psbt
 
 
+    def add_op_return(self, psbt, script, value=0):
+        from embit.psbt import OutputScope
+        psbt.outputs.append(OutputScope(vout=TransactionOutput(value, Script(script))))
+        return psbt
+
+
     def scan(self, psbt):
         """Stands in for the camera: base64 reaches the same routing as an animated QR."""
         from binascii import b2a_base64
@@ -195,6 +201,55 @@ class TestP2MRFlows(FlowTest):
         ]
 
 
+    def test_op_return(self):
+        """All of the message, on the app's own OP_RETURN screen, and the same one as in the psbt."""
+        long_text = "Chancellor on brink of second bailout for banks, and then of a third bailout too"
+        for script, change, expected in (
+            (b"\x6a\x05Hello", ((BRANCH__CHANGE, 0),), dict(text="Hello")),
+            (b"\x6a\x4c\x50" + long_text.encode(), (), dict(text=long_text)),
+            (b"\x6a\x02\xff\xfe", ((BRANCH__CHANGE, 0),), dict(hex="fffe", hex_label="raw hex data")),
+        ):
+            self.setup_method()
+            self.load_seed()
+            shown = []
+
+            def record(view):
+                run_screen = view.run_screen
+
+                def recorder(name, **kwargs):
+                    shown.append((name, kwargs))
+                    return run_screen(name, **kwargs)
+                view.run_screen = recorder
+
+            OpReturn, Finalize = p2mr_views.P2MROpReturnView, p2mr_views.P2MRFinalizeView
+            psbt = self.add_op_return(self.make_psbt(change=change), script)
+            steps = self.review_steps()
+            if not change:
+                steps[1:] = [FlowStep(p2mr_views.P2MRNoChangeWarningView, screen_return_value=0)] + steps[1:-1]
+            steps[0].before_run = record
+            last_details = p2mr_views.P2MRChangeDetailsView if change else p2mr_views.P2MRAddressDetailsView
+            self.run_sequence(
+                [
+                    FlowStep(MainMenuView, button_data_selection=MainMenuView.SCAN),
+                    FlowStep(scan_views.ScanView, before_run=self.scan(psbt)),
+                    FlowStep(p2mr_views.P2MRSelectSeedView, screen_return_value=0),
+                ]
+                + steps
+                + [
+                    FlowStep(OpReturn, screen_return_value=RET_CODE__BACK_BUTTON),
+                    FlowStep(last_details, screen_return_value=0),
+                    FlowStep(OpReturn, before_run=record, screen_return_value=0),
+                    FlowStep(Finalize, button_data_selection=Finalize.SIGN_P521),
+                    FlowStep(p2mr_views.P2MRSignView, is_redirect=True),
+                    FlowStep(psbt_views.PSBTSignedQRDisplayView),
+                ]
+            )
+            (overview, overview_args), (name, args) = shown
+            assert overview == "psbt_overview_screen" and overview_args["has_op_return"]
+            assert name == "psbt_op_return_screen"
+            assert dict((k, args[k]) for k in ("text", "hex", "hex_label") if k in args) == expected
+
+
     def test_loading_screen_only_for_new_keys(self):
         from seedsigner.gui import lvgl_screen_runner
         self.load_seed()
@@ -278,8 +333,8 @@ class TestP2MRFlows(FlowTest):
         psbt.inputs[0].unknown[key] = other.leaves[0].script
         false_change = self.make_psbt()
         false_change.outputs[1].script_pubkey = other.script_pubkey
-        op_return = self.make_psbt()
-        op_return.outputs[0].script_pubkey = Script(b"\x6a\x02hi")
+        # An OP_RETURN that burns coins
+        op_return = self.add_op_return(self.make_psbt(), b"\x6a\x02hi", value=1000)
 
         for bad_psbt, error in ((psbt, "suspicious"), (false_change, "change"), (op_return, "unsupported")):
             self.setup_method()
