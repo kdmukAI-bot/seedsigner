@@ -568,9 +568,10 @@ class PSBTOpReturnView(View):
         # The host owns the bytes and the human-readable heuristic; the native screen takes
         # the already-decoded form (text OR hex), never raw bytes. A "strict" decode is a
         # good enough test for "is this human-readable?" — same heuristic as the PIL screen.
+        # Strict is the default, and MicroPython's decode() takes no keyword arguments.
         op_return_kwargs = {}
         try:
-            op_return_kwargs["text"] = psbt_parser.op_return_data.decode(errors="strict")
+            op_return_kwargs["text"] = psbt_parser.op_return_data.decode()
         except UnicodeError:
             # MicroPython raises the UnicodeError base, not the UnicodeDecodeError subclass
             # (which it lacks); catch the base so this works on both platforms.
