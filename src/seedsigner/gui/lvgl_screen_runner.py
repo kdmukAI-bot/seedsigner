@@ -613,12 +613,16 @@ def run_lvgl_screen(screen, *, attrs=None):
         _sleep_ms(20)
 
 
-def run_loading_screen(text=None, progress=None, animate=True):
+def run_loading_screen(text=None, progress=None, animate=True, steps=None):
     """Show the native self-animating loading spinner (fire-and-forget).
 
     ``progress`` (0 to 100) shows a progress bar with a percentage instead of the spinner.
     set_loading_screen_progress() advances it. ``animate=False`` shows neither: a still
     screen for a task too short for either to be worth its drawing time.
+
+    ``steps`` (a list of names) shows a checklist of the task's stages in place of the
+    spinner, which set_loading_screen_step() moves on. A progress bar, if any, is for the
+    stage that takes the longest.
 
     Unlike ``run_lvgl_screen``, the loading screen produces no terminal event and is NOT
     polled: it is a pure builder that returns immediately. The native pump task animates
@@ -643,6 +647,8 @@ def run_loading_screen(text=None, progress=None, animate=True):
         cfg["progress"] = progress
     if not animate:
         cfg["animate"] = False
+    if steps:
+        cfg["steps"] = list(steps)
     _lv.clear_result_queue()
     _lv.loading_spinner_screen(cfg or None)
 
@@ -651,6 +657,15 @@ def set_loading_screen_progress(percent):
     """Advance the loading screen's progress bar. A no-op where the native module has none."""
     if hasattr(_lv, "loading_spinner_set_progress"):
         _lv.loading_spinner_set_progress(percent)
+
+
+def set_loading_screen_step(step):
+    """
+    Move on the loading screen's checklist: the rows before this step get a check mark. A
+    no-op where the native module has none.
+    """
+    if hasattr(_lv, "loading_spinner_set_step"):
+        _lv.loading_spinner_set_step(step)
 
 
 def clear_screen():
