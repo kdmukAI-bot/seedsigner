@@ -495,11 +495,12 @@ class P2MRSignView(View):
                 shown = permille // 10
                 set_loading_screen_progress(shown)
 
-        # P-521 is quick, and its signer does not report progress
+        # P-521 takes about 50 ms on the ESP32-P4, too short for a spinner to show, and
+        # drawing one would make signing about 50% slower: a still screen instead
         has_progress = self.signature_type == SIGNATURE_TYPE__SHRINCS
         # TRANSLATOR_NOTE: Inserts the name of a signature scheme (e.g. "Signing with SHRINCS...")
         text = _("Signing with {}...").format(signature_type_name(self.signature_type))
-        run_loading_screen(text, progress=0 if has_progress else None)
+        run_loading_screen(text, progress=0 if has_progress else None, animate=has_progress)
         self.controller.psbt = self.controller.psbt_parser.sign(self.signature_type, show_progress)
         return Destination(PSBTSignedQRDisplayView, clear_history=True)
 

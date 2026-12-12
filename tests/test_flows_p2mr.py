@@ -142,11 +142,12 @@ class TestP2MRFlows(FlowTest):
 
 
     def test_signing_progress(self):
-        """A progress bar for SHRINCS, one percent at a time. P-521 is too quick for one."""
+        """A progress bar for SHRINCS, one percent at a time. P-521 is too quick for one, or
+        for a spinner: it gets a still screen."""
         from seedsigner.gui import lvgl_screen_runner
-        for button, text, start, updates in (
-            (p2mr_views.P2MRFinalizeView.SIGN_SHRINCS, "Signing with SHRINCS...", 0, list(range(1, 101))),
-            (p2mr_views.P2MRFinalizeView.SIGN_P521, "Signing with P-521...", None, []),
+        for button, text, start, animate, updates in (
+            (p2mr_views.P2MRFinalizeView.SIGN_SHRINCS, "Signing with SHRINCS...", 0, True, list(range(1, 101))),
+            (p2mr_views.P2MRFinalizeView.SIGN_P521, "Signing with P-521...", None, False, []),
         ):
             self.setup_method()
             self.load_seed()
@@ -164,7 +165,7 @@ class TestP2MRFlows(FlowTest):
                     FlowStep(psbt_views.PSBTSignedQRDisplayView),
                 ]
             )
-            lvgl_screen_runner.run_loading_screen.assert_called_with(text, progress=start)
+            lvgl_screen_runner.run_loading_screen.assert_called_with(text, progress=start, animate=animate)
             assert [c.args[0] for c in lvgl_screen_runner.set_loading_screen_progress.call_args_list] == updates
 
 
