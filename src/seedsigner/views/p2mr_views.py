@@ -130,8 +130,9 @@ class P2MRWalletView(View):
 
 class P2MRExportWalletView(View):
     """
-    The public keys that a coordinator watches this wallet with. They have no xpub, so the
-    export has the keys of every address that the coordinator can use.
+    The addresses that a coordinator watches this wallet with: each one's Merkle root, and
+    none of its keys. There is no xpub, so the export has every address that the
+    coordinator can use.
     """
     def __init__(self, seed):
         super().__init__()
@@ -248,8 +249,6 @@ class P2MROverviewView(View):
             self.set_redirect(Destination(P2MRWrongSeedView, skip_current_view=True))
         except transaction.P2MRNotOurChangeError:
             self.set_redirect(Destination(P2MRErrorView, view_args=dict(error="change"), clear_history=True))
-        except transaction.P2MRUnexpectedLeafError:
-            self.set_redirect(Destination(P2MRErrorView, view_args=dict(error="suspicious"), clear_history=True))
         except transaction.P2MRError as e:
             logger.info("P2MR psbt refused: %s %s", type(e).__name__, e)
             self.set_redirect(Destination(P2MRErrorView, view_args=dict(error="unsupported"), clear_history=True))
@@ -597,11 +596,7 @@ class P2MRErrorView(View):
 
 
     def run(self):
-        if self.error == "suspicious":
-            status_type = StatusType.DIRE_WARNING
-            headline = _("Suspicious Transaction")
-            text = _("It contains a spending script that does not belong to your wallet.")
-        elif self.error == "change":
+        if self.error == "change":
             status_type = StatusType.DIRE_WARNING
             headline = _("Suspicious Transaction")
             text = _("Its change goes to an address that does not belong to your wallet.")

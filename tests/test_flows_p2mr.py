@@ -67,10 +67,7 @@ class TestP2MRFlows(FlowTest):
         psbt = PSBT(Transaction(version=2, vin=vin, vout=vout, locktime=0))
         for inp in psbt.inputs:
             inp.witness_utxo = TransactionOutput(200_000, self.address.script_pubkey)
-            inp.unknown = dict(
-                (transaction.PSBT_LEAF_SCRIPT_PREFIX + self.address.leaf(t).control_block, self.address.leaf(t).script)
-                for t in leaves
-            )
+            inp.unknown = {transaction.PSBT_SIGNATURE_TYPES: transaction.signature_types_value(leaves)}
         for output, (branch, index) in zip(psbt.outputs[1:], change):
             output.unknown = {transaction.PSBT_ADDRESS_NUMBER: bytes([branch]) + index.to_bytes(4, "little")}
         return psbt
@@ -99,38 +96,37 @@ class TestP2MRFlows(FlowTest):
 
     def assert_signed(self, psbt, signature_type):
         """
-        Every input has one signature field for each of the leaf's keys, and each part of a
-        hybrid signs the transaction and the parts before it. The signed psbt is gone from
-        the Controller by the end, so this runs before that.
+        Every input has the leaf's script under its control block, and one signature
+        field for each of the leaf's keys. Each part of a hybrid signs the transaction and
+        the parts before it. The signed psbt is gone from the Controller by the end, so this
+        runs before that.
         """
         leaf = self.address.leaf(signature_type)
         tx = transaction.P2MRTransaction(psbt, self.wallet, "test")
-        keys = {
-            SCHEME__SECP256K1: self.address.secp256k1_pubkey,
-            SCHEME__P521: self.address.p521_pubkey,
-            SCHEME__SHRINCS: self.address.shrincs_pubkey,
-        }
 
-        def verify(scheme, msg, part, shrincs_context):
+        def verify(scheme, key, msg, part, shrincs_context):
             if scheme == SCHEME__SECP256K1:
-                point = secp256k1.ec_pubkey_parse(b"\x02" + keys[scheme])
+                point = secp256k1.ec_pubkey_parse(b"\x02" + key)
                 return secp256k1.schnorrsig_verify(part, msg, secp256k1.xonly_pubkey_from_pubkey(point)[0])
             if scheme == SCHEME__P521:
-                return native.p521_verify(keys[scheme], msg, part)
-            return native.shrincs_verify(keys[scheme], msg, part, shrincs_context)
+                return native.p521_verify(key, msg, part)
+            return native.shrincs_verify(key, msg, part, shrincs_context)
 
         def check(view):
             assert len(self.controller.psbt.inputs) == len(psbt.inputs)
             for i, inp in enumerate(self.controller.psbt.inputs):
+                leaf_field = transaction.PSBT_LEAF_SCRIPT_PREFIX + leaf.control_block
                 fields = dict((transaction.PSBT_SIGNATURE_PREFIX + item.key + leaf.hash, item) for item in leaf.items)
-                assert sorted(inp.unknown) == sorted(fields)
+                assert sorted(inp.unknown) == sorted(list(fields) + [leaf_field])
+                assert inp.unknown[leaf_field] == leaf.script
                 for key, item in fields.items():
                     sig = inp.unknown[key]
                     assert len(sig) == item.size
                     signed = tx.sighash(i, leaf, item)
                     for scheme in item.schemes:
                         part, sig = sig[: SCHEME_SIGNATURE_SIZE[scheme]], sig[SCHEME_SIGNATURE_SIZE[scheme] :]
-                        assert verify(scheme, signed, part, item.shrincs_context), scheme
+                        pubkey = item.signer(scheme).pubkey
+                        assert verify(scheme, pubkey, signed, part, item.shrincs_context), scheme
                         signed += part
                     assert sig == (b"" if item.hash_type == SIGHASH_DEFAULT else bytes([item.hash_type]))
             self.checked = True
@@ -482,16 +478,13 @@ class TestP2MRFlows(FlowTest):
 
 
     def test_refusals(self):
-        psbt = self.make_psbt()
         other = P2MRWallet(Seed(OTHER_MNEMONIC).seed_bytes).get(BRANCH__RECEIVE, 0)
-        key = transaction.PSBT_LEAF_SCRIPT_PREFIX + self.address.leaves[0].control_block
-        psbt.inputs[0].unknown[key] = other.leaves[0].script
         false_change = self.make_psbt()
         false_change.outputs[1].script_pubkey = other.script_pubkey
         # An OP_RETURN that burns coins
         op_return = self.add_op_return(self.make_psbt(), b"\x6a\x02hi", value=1000)
 
-        for bad_psbt, error in ((psbt, "suspicious"), (false_change, "change"), (op_return, "unsupported")):
+        for bad_psbt, error in ((false_change, "change"), (op_return, "unsupported")):
             self.setup_method()
             self.load_seed()
 
