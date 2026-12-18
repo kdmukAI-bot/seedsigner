@@ -1,7 +1,7 @@
 """
 PROTOTYPE: Pay-to-Merkle-Root (P2MR) transactions, signed with stateless SHRINCS, P-521, or
-secp256k1, alone or in hybrids: the Delving Bitcoin design's PQC and ECC leaves, and
-HashCover's OP_CHECKSHRINCS scripts.
+secp256k1, alone or in hybrids: Waystone's PQC and ECC leaves, and HashCover's
+OP_CHECKSHRINCS scripts.
 
 For test networks only. The wallet, the transaction checks, and the signing are in the
 `p2mr` package, outside of the app. These Views follow psbt_views, whose PSBTParser cannot

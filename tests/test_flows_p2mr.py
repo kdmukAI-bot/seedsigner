@@ -36,7 +36,7 @@ from seedsigner.views.view import MainMenuView, OptionDisabledView, RET_CODE__BA
 
 MNEMONIC = ["abandon"] * 11 + ["about"]
 OTHER_MNEMONIC = ["zoo"] * 11 + ["wrong"]
-# 1 sat/vB with the largest signatures, SHRINCS + P-521 + secp256k1, on one input
+# 1 sat/vB with the largest signatures, Waystone SHRINCS + P-521 + secp256k1, on one input
 FEE = 1683
 
 
@@ -209,11 +209,11 @@ class TestP2MRFlows(FlowTest):
             )
             assert self.checked
         assert names[0] == [
-            "SHRINCS",
-            "SHRINCS + P-521",
-            "SHRINCS + P-521 + secp256k1",
-            "P-521",
-            "P-521 + secp256k1",
+            "Waystone SHRINCS",
+            "Waystone SHRINCS + P-521",
+            "Waystone SHRINCS + P-521 + secp256k1",
+            "Waystone P-521",
+            "Waystone P-521 + secp256k1",
             "HashCover SHRINCS",
             "HashCover SHRINCS + secp256k1",
             "HashCover secp256k1",
@@ -226,15 +226,15 @@ class TestP2MRFlows(FlowTest):
         they leave.
         """
         for signature_type, inputs, expected in (
-            (SIGNATURE_TYPE__SHRINCS, 1, "SHRINCS\nSignature: 5,778 bytes\nFee rate: 1.0 sat/vB"),
+            (SIGNATURE_TYPE__SHRINCS, 1, "Waystone SHRINCS\nSignature: 5,778 bytes\nFee rate: 1.0 sat/vB"),
             (
                 SIGNATURE_TYPE__SHRINCS_P521_SECP256K1,
                 1,
-                "SHRINCS + P-521 + secp256k1\nSignatures: 5,974 bytes\nFee rate: 1.0 sat/vB",
+                "Waystone SHRINCS + P-521 + secp256k1\nSignatures: 5,974 bytes\nFee rate: 1.0 sat/vB",
             ),
             (SIGNATURE_TYPE__HASHCOVER_SHRINCS, 1, "HashCover SHRINCS\nSignature: 5,777 bytes\nFee rate: 1.0 sat/vB"),
-            (SIGNATURE_TYPE__P521, 1, "P-521\nSignature: 132 bytes\nFee rate: 8.3 sat/vB"),
-            (SIGNATURE_TYPE__P521, 2, "P-521\nSignatures: 264 bytes\nFee rate: 5.3 sat/vB"),
+            (SIGNATURE_TYPE__P521, 1, "Waystone P-521\nSignature: 132 bytes\nFee rate: 8.3 sat/vB"),
+            (SIGNATURE_TYPE__P521, 2, "Waystone P-521\nSignatures: 264 bytes\nFee rate: 5.3 sat/vB"),
             (
                 SIGNATURE_TYPE__HASHCOVER_SHRINCS_SECP256K1,
                 2,
